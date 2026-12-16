@@ -51,3 +51,19 @@ loaded to will be something like:
   is "8000".
 - `TOPICS_DIR`: The directory within the specified container to load the
   topics to.  Default is `topics`.
+
+## Multiple Topics and Subscriptions
+
+`multi-topic-entrypoint.py`, the container entrypoint, archives several
+subscriptions in one process. Set `TOPICS_AND_SUBSCRIPTIONS` to a
+comma-separated list of `topic:subscription` pairs:
+
+```sh
+TOPICS_AND_SUBSCRIPTIONS="orders:archive,payments:archive"
+```
+
+The entrypoint processes the pairs in order and sets `TOPIC_NAME` and
+`SUBSCRIPTION_NAME` for each run, so `CONTAINER_NAME`, `TOPICS_DIR`,
+`PATH_FORMAT` and the other settings apply to every pair. The variable is
+required by this entrypoint; `TOPIC_NAME` and `SUBSCRIPTION_NAME` are
+overwritten from each pair.
