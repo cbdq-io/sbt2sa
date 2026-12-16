@@ -78,6 +78,7 @@ services:
       STORAGE_ACCOUNT_CONNECTION_STRING: "${STORAGE_ACCOUNT_CONNECTION_STRING}"
       TOPICS_DIR: topics2
       TOPICS_AND_SUBSCRIPTIONS: "mytopic:test2"
+      THREAD_COUNT: 2
     container_name: sut
     image: sbt2blob:latest
     platform: linux/x86_64
