@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+### Features
+
+* Add the THREAD_COUNT option. [Ben Dalling]
+
 ### Build
 
 * Bump ghcr.io/devcontainers/features/python. [dependabot[bot]]

@@ -67,3 +67,7 @@ The entrypoint processes the pairs in order and sets `TOPIC_NAME` and
 `PATH_FORMAT` and the other settings apply to every pair. The variable is
 required by this entrypoint; `TOPIC_NAME` and `SUBSCRIPTION_NAME` are
 overwritten from each pair.
+
+
+One can also set `THREAD_COUNT` (default 1) to increase the number of
+threads that will handle each topic/subscription pair.
