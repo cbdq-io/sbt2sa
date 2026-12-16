@@ -17,6 +17,10 @@
     update-type: version-update:semver-patch
   ...
 
+### Documentation
+
+* Document TOPICS_AND_SUBSCRIPTIONS. [orazal12]
+
 
 ## 1.0.11 (2026-11-25)
 
