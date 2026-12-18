@@ -3,6 +3,31 @@
 
 ## Unreleased
 
+### Features
+
+* Add the THREAD_COUNT option. [Ben Dalling]
+
+### Build
+
+* Bump ghcr.io/devcontainers/features/python. [dependabot[bot]]
+
+  Bumps ghcr.io/devcontainers/features/python from 1.8.1 to 1.8.2.
+
+  ---
+  updated-dependencies:
+  - dependency-name: ghcr.io/devcontainers/features/python
+    dependency-version: 1.8.2
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+### Documentation
+
+* Document TOPICS_AND_SUBSCRIPTIONS. [orazal12]
+
+
+## 1.0.11 (2026-11-25)
+
 ### Build
 
 * Bump cbdq-io/gitflow-action from 1.0.8 to 1.1.1. [dependabot[bot]]

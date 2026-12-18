@@ -76,7 +76,7 @@ class Extractor:
     """Extract data from Service Bus."""
 
     def __init__(self, connection_string: str, topic_name: str, subscription_name: str,
-                 check_for_dead_letter_messages: bool):
+                 check_for_dead_letter_messages: bool, thread_number: int):
         self.finished = False
         self.client = ServiceBusClient.from_connection_string(connection_string)
         self.topic_name = topic_name
@@ -89,6 +89,7 @@ class Extractor:
         self.renewer = AutoLockRenewer()
         self.empty_receive_count = 0
         self.check_for_dead_letter_messages = check_for_dead_letter_messages
+        self.thread_number = thread_number
 
     async def accept_messages(self, messages: list[ServiceBusMessage]) -> None:
         """Accept the messages in the current buffer."""
@@ -103,7 +104,9 @@ class Extractor:
         errors = [result for result in results if isinstance(result, BaseException)]
         for message, result in zip(messages, results):
             if isinstance(result, MessageLockLostError):
-                logger.warning(f'{self.topic_name} - Message {message.message_id} lock lost: {result}')
+                logger.warning(
+                    f'{self.topic_name} - Message {message.message_id} lock lost: {result} ({self.thread_number})'
+                )
 
         errors = [error for error in errors if not isinstance(error, MessageLockLostError)]
         if errors:
@@ -114,17 +117,17 @@ class Extractor:
         try:
             await self.renewer.close()
         except (AttributeError, ServiceBusError) as ex:
-            logger.warning(f'An error occurred while closing the renewer: {ex}')
+            logger.warning(f'An error occurred while closing the renewer: {ex} ({self.thread_number})')
 
         try:
             await self.receiver.close()
         except (AttributeError, ServiceBusError) as ex:
-            logger.warning(f'An error occurred while closing the receiver: {ex}')
+            logger.warning(f'An error occurred while closing the receiver: {ex} ({self.thread_number})')
 
         try:
             await self.client.close()
         except (AttributeError, ServiceBusError) as ex:
-            logger.warning(f'An error occurred while closing the client: {ex}')
+            logger.warning(f'An error occurred while closing the client: {ex} ({self.thread_number})')
 
     async def dlq_has_messages(self) -> bool:
         """
@@ -139,7 +142,9 @@ class Extractor:
             logger.debug('Dead-letter checking is disabled.')
             return False
 
-        logger.debug(f'Checking for dead-letter messages on {self.topic_name}/{self.subscription_name}')
+        logger.debug(
+            f'Checking for dead-letter messages on {self.topic_name}/{self.subscription_name} ({self.thread_number})'
+        )
         async with self.client.get_subscription_receiver(
             topic_name=self.topic_name,
             subscription_name=self.subscription_name,
@@ -150,7 +155,9 @@ class Extractor:
         response = len(msgs) > 0
 
         if response:
-            logger.warning(f'There are dead-letter messages on {self.topic_name}/{self.subscription_name}')
+            logger.warning(
+                f'There are dead-letter messages on {self.topic_name}/{self.subscription_name} ({self.thread_number})'
+            )
 
         return response
 
@@ -176,7 +183,7 @@ class Extractor:
 
         if len(messages) == 0:
             self.empty_receive_count += 1
-            logger.debug(f'No messages received.  Empty count: {self.empty_receive_count}')
+            logger.debug(f'No messages received.  Empty count: {self.empty_receive_count} ({self.thread_number})')
             if self.empty_receive_count >= MAX_EMPTY_RECEIVES:
                 self.finished = True
         else:
@@ -282,21 +289,54 @@ def is_max_runtime_exceeded(start_time: float) -> bool:
     return process_time >= MAX_RUNTIME_SECONDS
 
 
-async def _main() -> None:
+async def _main(
+    topic_name: str = None,
+    subscription_name: str = None,
+    thread_number: int = None
+) -> int:
     """Control the main processing."""
-    global _message_count
     log_level = os.getenv('LOG_LEVEL', 'WARN')
     logger.setLevel(log_level)
-    logger.debug(f'Log level is {logging.getLevelName(logger.getEffectiveLevel())}.')
-    container_name = get_environment_variable('CONTAINER_NAME', required=True)
+    logger.debug(
+        f'Log level is {logging.getLevelName(logger.getEffectiveLevel())}.'
+    )
+
+    container_name = get_environment_variable(
+        'CONTAINER_NAME',
+        required=True
+    )
     path_format = get_environment_variable('PATH_FORMAT', default='')
-    sa_connection_string = get_environment_variable('STORAGE_ACCOUNT_CONNECTION_STRING', required=True)
-    sbns_connection_string = get_environment_variable('SERVICE_BUS_CONNECTION_STRING', required=True)
-    subscription_name = get_environment_variable('SUBSCRIPTION_NAME', required=True)
+    sa_connection_string = get_environment_variable(
+        'STORAGE_ACCOUNT_CONNECTION_STRING',
+        required=True
+    )
+    sbns_connection_string = get_environment_variable(
+        'SERVICE_BUS_CONNECTION_STRING',
+        required=True
+    )
+    subscription_name = subscription_name or get_environment_variable(
+        'SUBSCRIPTION_NAME',
+        required=True
+    )
     topics_dir = get_environment_variable('TOPICS_DIR', default='topics')
-    topic_name = get_environment_variable('TOPIC_NAME', required=True)
-    check_for_dead_letter_messages = get_environment_variable('CHECK_FOR_DL_MESSAGES', default='0') == '1'
-    extractor = Extractor(sbns_connection_string, topic_name, subscription_name, check_for_dead_letter_messages)
+    topic_name = topic_name or get_environment_variable(
+        'TOPIC_NAME',
+        required=True
+    )
+    check_for_dead_letter_messages = (
+        get_environment_variable(
+            'CHECK_FOR_DL_MESSAGES',
+            default='0'
+        ) == '1'
+    )
+
+    extractor = Extractor(
+        sbns_connection_string,
+        topic_name,
+        subscription_name,
+        check_for_dead_letter_messages,
+        thread_number
+    )
     loader = Loader(
         sa_connection_string,
         container_name,
@@ -305,7 +345,7 @@ async def _main() -> None:
         path_format
     )
 
-    _message_count = 0
+    message_count = 0
     start_time = time.monotonic()
     consecutive_errors = 0
 
@@ -313,8 +353,8 @@ async def _main() -> None:
         while not extractor.finished:
             if is_max_runtime_exceeded(start_time):
                 logger.warning(
-                    f'Max runtime of {MAX_RUNTIME_SECONDS} seconds exceeded for {topic_name}. '
-                    f'Breaking early.'
+                    f'Max runtime of {MAX_RUNTIME_SECONDS} seconds exceeded '
+                    f'for {topic_name}. Breaking early ({thread_number}).'
                 )
                 break
 
@@ -322,17 +362,23 @@ async def _main() -> None:
                 messages = await extractor.get_messages()
                 await asyncio.to_thread(loader.load, messages)
                 await extractor.accept_messages(messages)
-                _message_count += len(messages)
+                message_count += len(messages)
                 consecutive_errors = 0
             except ServiceBusError as ex:
                 consecutive_errors += 1
                 logger.warning(f'{topic_name} - {ex}')
+
                 if consecutive_errors >= 3:
                     raise
     finally:
         await extractor.close()
 
-    logger.info(f'A total of {_message_count:,} messages were loaded to blob storage for {topic_name}.')
+    logger.info(
+        f'A total of {message_count:,} messages were loaded to blob storage '
+        f'for {topic_name} ({thread_number}).'
+    )
+
+    return message_count
 
 
 def main() -> None:
@@ -340,19 +386,23 @@ def main() -> None:
     asyncio.run(_main())
 
 
-def main_wrapper() -> int:
+def main_wrapper(
+    topic_name: str = None,
+    subscription_name: str = None,
+    thread_number: int = None
+) -> int:
     """
     Call main from outside of the Azure Function App tooling.
-
-    Used by the ulti-topic-entrypoint.py script.
 
     Returns
     -------
     int
         The number of records written to file.
     """
-    global _message_count
-
-    _message_count = 0
-    main()
-    return _message_count
+    return asyncio.run(
+        _main(
+            topic_name=topic_name,
+            subscription_name=subscription_name,
+            thread_number=thread_number
+        )
+    )
